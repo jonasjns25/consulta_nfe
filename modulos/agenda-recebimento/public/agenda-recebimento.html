@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agenda de Recebimento</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Saira:wght@500;600;700&family=Saira+Condensed:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/agenda-recebimento/ar.css">
+</head>
+<body class="ar-app">
+  <header class="ar-top">
+    <div class="ar-top-in">
+      <a class="ar-brand" href="/agenda-recebimento.html">
+        <img class="ar-logo ar-logo-top" src="/agenda-recebimento/logo-hiper-neto.png" alt="Hiper Neto">
+        <span>Agenda de Recebimento · Consulta NF-e</span>
+      </a>
+      <nav class="ar-tabs" aria-label="Abas">
+        <button type="button" class="ar-tab ar-on" data-ar-tab="controle">Controle</button>
+        <button type="button" class="ar-tab" data-ar-tab="agenda">Agenda</button>
+        <button type="button" class="ar-tab" data-ar-tab="historico">Histórico</button>
+        <button type="button" class="ar-tab" data-ar-tab="indicadores">Indicadores</button>
+        <button type="button" class="ar-tab" data-ar-tab="ajustes">Ajustes</button>
+      </nav>
+      <div class="ar-topr">
+        <div class="ar-sync" data-ar-sync>…</div>
+        <div class="ar-who">
+          <span class="ar-av" data-ar-who-av>?</span>
+          <div>
+            <b data-ar-who-name>…</b>
+            <span data-ar-who-func>…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="ar-notice" data-ar-banner></div>
+
+  <main class="ar-page">
+    <section class="ar-panel-wrap" data-ar-panel="controle">
+      <div class="ar-metrics" data-ar-metrics></div>
+      <section class="ar-gate" data-ar-gate aria-label="Portão"></section>
+      <div class="ar-work">
+        <div>
+          <form class="ar-panel" id="arFormChegada" autocomplete="off">
+            <div class="ar-panel-h">
+              <h2>Registrar chegada</h2>
+              <span class="ar-ordtag">Ordem <b data-ar-prox>01</b></span>
+            </div>
+            <div class="ar-panel-b">
+              <div data-ar-agsel></div>
+              <label class="ar-scan">Bipe a chave de cada NF-e (44 dígitos)
+                <input name="chave" inputmode="numeric" placeholder="Bipe ou cole a chave da NF-e" autocomplete="off">
+              </label>
+              <div class="ar-chaveinfo" data-ar-chaveinfo></div>
+              <div class="ar-nfl" data-ar-nflista></div>
+              <p class="ar-note" style="margin:-6px 0 12px">
+                <button type="button" class="ar-linkbtn" data-ar-sem-chave>Digitar NF sem a chave</button>
+              </p>
+              <input type="hidden" name="agenda_id" value="">
+              <div class="ar-two">
+                <label>Telefone do motorista
+                  <input name="telefone" type="tel" inputmode="tel" placeholder="(62) 99999-9999">
+                </label>
+                <label>Placa <span class="ar-opt">opcional</span>
+                  <input name="placa" maxlength="8" style="text-transform:uppercase" placeholder="ABC1D23">
+                </label>
+              </div>
+              <div class="ar-motinfo" data-ar-motinfo></div>
+              <label>Nome do motorista<input name="motorista"></label>
+              <label>Fornecedor<input name="fornecedor" list="arDlForn"></label>
+              <datalist id="arDlForn"></datalist>
+              <label>Transportadora <span class="ar-opt">opcional</span><input name="transportadora"></label>
+              <div class="ar-two">
+                <label>Carga
+                  <select name="tipo">
+                    <option value="S">Seca</option>
+                    <option value="R">Refrigerada</option>
+                    <option value="C">Congelada</option>
+                    <option value="H">Hortifrúti</option>
+                    <option value="O">Outros</option>
+                  </select>
+                </label>
+                <label>Hora da chegada
+                  <input type="time" name="hora">
+                  <small>Vazio usa a hora atual.</small>
+                </label>
+              </div>
+              <label class="ar-chk ar-prio-wrap ar-hidden" data-ar-prio-wrap>
+                <input type="checkbox" name="prioridade"> Passar à frente da fila
+              </label>
+              <label class="ar-just ar-hidden" data-ar-just style="margin-top:12px">Justificativa
+                <input name="justificativa" placeholder="Ex.: carga perecível, ordem do encarregado">
+              </label>
+              <div class="ar-err" data-ar-reg-err></div>
+              <button class="ar-btn ar-pri ar-big" type="submit" style="margin-top:14px">Registrar na fila</button>
+              <p class="ar-rule">A ordem de chegada define a ordem de descarga. Só o encarregado passa à frente, com justificativa.</p>
+            </div>
+          </form>
+          <section class="ar-panel ar-mt" data-ar-agenda-hoje aria-label="Agendados hoje">
+            <div class="ar-panel-h">
+              <h2>Agendados hoje</h2>
+              <span class="ar-n" data-ar-nag>0</span>
+              <span class="ar-sp"></span>
+              <button type="button" class="ar-btn ar-sm" data-ar-ir-agenda>Abrir agenda</button>
+            </div>
+            <div class="ar-qlist" data-ar-agenda-lista>
+              <div class="ar-empty-row">Nenhum agendamento hoje.</div>
+            </div>
+          </section>
+          <section class="ar-panel ar-mt" aria-label="Conferentes">
+            <div class="ar-panel-h"><h2>Conferentes de plantão</h2></div>
+            <div class="ar-panel-b ar-crew-panel" data-ar-conferentes></div>
+          </section>
+        </div>
+        <div>
+          <section class="ar-panel" aria-labelledby="arHFila">
+            <div class="ar-panel-h"><h2 id="arHFila">Fila de espera</h2><span class="ar-n" data-ar-nfila>0</span></div>
+            <div class="ar-qlist" data-ar-fila></div>
+          </section>
+          <section class="ar-panel ar-mt" aria-labelledby="arHFin">
+            <div class="ar-panel-h"><h2 id="arHFin">Finalizados hoje</h2><span class="ar-n" data-ar-nfin>0</span></div>
+            <div class="ar-qlist" data-ar-fin></div>
+          </section>
+          <div class="ar-foot">
+            <button type="button" class="ar-btn" data-ar-copiar-resumo>Copiar resumo do dia</button>
+            <button type="button" class="ar-btn" data-ar-baixar-dia>Baixar planilha do dia</button>
+            <a class="ar-btn" href="/agenda-recebimento/tv.html" target="_blank" rel="noopener">Monitor TV</a>
+            <a class="ar-btn" href="/">Consulta NF-e</a>
+            <button type="button" class="ar-btn ar-r ar-hidden" data-ar-encerrar-dia>Encerrar o dia</button>
+            <span class="ar-sp"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ar-hidden" data-ar-panel="agenda">
+      <div class="ar-work">
+        <div>
+          <form class="ar-panel" data-ar-fag autocomplete="off">
+            <div class="ar-panel-h"><h2 data-ar-ag-tit>Novo agendamento</h2></div>
+            <div class="ar-panel-b">
+              <input type="hidden" name="id" value="">
+              <label>Fornecedor
+                <input name="fornecedor" list="arDlFornA" required>
+              </label>
+              <datalist id="arDlFornA"></datalist>
+              <label>Horário previsto
+                <input type="time" name="hora" required>
+              </label>
+              <div class="ar-lbl">Repetição</div>
+              <div class="ar-seg">
+                <label><input type="radio" name="rep" value="sem" checked> Toda semana</label>
+                <label><input type="radio" name="rep" value="dia"> Só um dia</label>
+              </div>
+              <div class="ar-chkgrid" data-ar-ag-dias>
+                <label><input type="checkbox" name="dias" value="1"> Dom</label>
+                <label><input type="checkbox" name="dias" value="2"> Seg</label>
+                <label><input type="checkbox" name="dias" value="3"> Ter</label>
+                <label><input type="checkbox" name="dias" value="4"> Qua</label>
+                <label><input type="checkbox" name="dias" value="5"> Qui</label>
+                <label><input type="checkbox" name="dias" value="6"> Sex</label>
+                <label><input type="checkbox" name="dias" value="7"> Sáb</label>
+              </div>
+              <label class="ar-hidden" data-ar-ag-data>Data
+                <input type="date" name="data">
+              </label>
+              <label>Observação
+                <input name="obs" placeholder="Ex.: pedido 4521, vem em duas carretas">
+              </label>
+              <div class="ar-err" data-ar-ag-err></div>
+              <div class="ar-ag-acts">
+                <button type="button" class="ar-btn ar-hidden" data-ar-ag-cancel>Cancelar edição</button>
+                <button class="ar-btn ar-pri" type="submit">Salvar agendamento</button>
+              </div>
+              <p class="ar-rule">Quando o caminhão chegar, use “Chegou” no controle, ou registre com o mesmo fornecedor (até 3 h do horário), para comparar o real com o previsto.</p>
+            </div>
+          </form>
+        </div>
+        <div>
+          <section class="ar-panel">
+            <div class="ar-panel-h"><h2>Hoje</h2><span class="ar-n" data-ar-ag-nh>0</span></div>
+            <div data-ar-ag-hoje>
+              <div class="ar-empty-row">Nada agendado para hoje.</div>
+            </div>
+          </section>
+          <section class="ar-panel ar-mt">
+            <div class="ar-panel-h"><h2>Todos os agendamentos</h2><span class="ar-n" data-ar-ag-nt>0</span></div>
+            <div data-ar-ag-todos>
+              <div class="ar-empty-row">Nenhum agendamento ainda.</div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="ar-hidden" data-ar-panel="historico">
+      <section class="ar-panel">
+        <form class="ar-filtros" data-ar-hist-form autocomplete="off">
+          <label>De<input type="date" name="de"></label>
+          <label>Até<input type="date" name="ate"></label>
+          <label>Buscar<input name="q" placeholder="Placa, motorista, telefone, fornecedor, NF-e ou conferente"></label>
+          <label>Situação
+            <select name="st">
+              <option value="">Todas</option>
+              <option value="aguardando">Aguardando</option>
+              <option value="em_descarga">Em descarga</option>
+              <option value="concluido">Concluído</option>
+              <option value="parcial">Recebido parcial</option>
+              <option value="recusado">Recusado</option>
+              <option value="nao_compareceu">Não compareceu</option>
+              <option value="div">Com divergência</option>
+            </select>
+          </label>
+          <button type="button" class="ar-btn" data-ar-hist-export style="height:42px">Baixar planilha</button>
+        </form>
+      </section>
+      <section class="ar-panel ar-mt" data-ar-hist-res>
+        <div class="ar-empty-row">Carregando o histórico.</div>
+      </section>
+    </section>
+
+    <section class="ar-hidden" data-ar-panel="indicadores">
+      <div class="ar-toolbar">
+        <div class="ar-segb" data-ar-ind-per role="group" aria-label="Período"></div>
+        <span class="ar-range" data-ar-ind-range></span>
+        <span class="ar-sp"></span>
+        <button type="button" class="ar-btn" data-ar-ind-export>Baixar planilha do período</button>
+      </div>
+      <div data-ar-ind-corpo>
+        <div class="ar-panel"><div class="ar-empty-row">Calculando.</div></div>
+      </div>
+    </section>
+
+    <section class="ar-hidden" data-ar-panel="ajustes">
+      <div data-ar-aj-corpo>
+        <div class="ar-panel"><div class="ar-empty-row">Carregando ajustes…</div></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="ar-dlg-bg ar-hidden" data-ar-dlg>
+    <div class="ar-dlg" role="dialog" aria-modal="true" data-ar-dlg-box>
+      <h3 data-ar-dlg-titulo></h3>
+      <p class="ar-note" data-ar-dlg-sub></p>
+      <div data-ar-dlg-campos></div>
+      <div class="ar-err" data-ar-dlg-err></div>
+      <div class="ar-dlg-acts">
+        <button type="button" class="ar-btn" data-ar-dlg-cancel>Cancelar</button>
+        <button type="button" class="ar-btn ar-pri" data-ar-dlg-ok>OK</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/agenda-recebimento/ar.js"></script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#bb0017">
+  <meta name="color-scheme" content="light">
+  <!-- Android TV / kiosk: evita zoom e favorece tela cheia -->
+  <meta name="application-name" content="Monitor Portão">
+  <title>Hiper Neto — Monitor TV</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="manifest" href="/agenda-recebimento/manifest-tv.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Saira+Condensed:wght@700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/agenda-recebimento/ar.css">
+  <link rel="stylesheet" href="/agenda-recebimento/ar-monitor.css">
+</head>
+<body class="ar-app ar-monitor ar-tv-kiosk">
+  <div class="ar-tv" id="arTv">
+    <header class="ar-tv-h">
+      <div class="ar-tv-brand">
+        <img class="ar-logo ar-logo-tv" src="/agenda-recebimento/logo-hiper-neto.png" alt="Hiper Neto" data-ar-loja-logo>
+        <div class="ar-tv-brand-txt">
+          <div class="ar-tv-t1-row">
+            <span class="ar-tv-badge" data-ar-badge>Recebimento</span>
+          </div>
+          <div class="ar-tv-t2" data-ar-sub>Recebimento de mercadorias</div>
+        </div>
+      </div>
+      <div class="ar-tv-tools">
+        <button type="button" id="arTvSom" data-ar-som autofocus>
+          <span class="ar-tv-dot" aria-hidden="true"></span>
+          Ativar som
+        </button>
+        <button type="button" id="arTvFs" data-ar-fs>Tela cheia</button>
+      </div>
+      <div class="ar-tv-clock-wrap">
+        <div class="ar-tv-clk" data-ar-clock>--:--</div>
+        <div class="ar-tv-date" data-ar-date></div>
+      </div>
+    </header>
+
+    <main class="ar-tv-m">
+      <section class="ar-tv-left" aria-label="Portão">
+        <div id="arTvPortao"></div>
+        <div id="arTvAgenda"></div>
+        <div class="ar-tv-guide">
+          <b>Orientação aos motoristas:</b>
+          Apresente o DANFE e documento na portaria. Obrigatório uso de EPIs (colete refletivo e calçado de segurança) na área de docagem.
+        </div>
+      </section>
+      <section class="ar-tv-right" aria-label="Fila de espera">
+        <div class="ar-tv-qhead">
+          <h2>Fila de espera <b id="arTvFilaN">0</b></h2>
+          <span class="ar-tv-qmeta" data-ar-espera-media></span>
+          <span class="ar-tv-fifo">Prioridade FIFO</span>
+        </div>
+        <div class="ar-tq-h">
+          <span class="ar-c">Vez</span>
+          <span>Placa / veículo</span>
+          <span>Fornecedor</span>
+          <span>Carga</span>
+          <span class="ar-rt">Chegada</span>
+          <span class="ar-rt">Espera</span>
+        </div>
+        <div class="ar-tq" id="arTvFila"></div>
+        <div class="ar-tv-qleg">
+          <span><i class="ar-leg ar-leg-red"></i> Prioridade / chamando</span>
+          <span><i class="ar-leg ar-leg-amber"></i> Espera elevada</span>
+          <span data-ar-sync-txt>Atualizado automaticamente</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="ar-tv-f" id="arTvRodape"></footer>
+  </div>
+
+  <div id="arTvCall" aria-live="assertive"></div>
+  <div id="arTvHint"></div>
+  <div class="ar-tv-err ar-hidden" id="arTvErr" role="alert"></div>
+  <div class="ar-tv-gate ar-hidden" id="arTvTokenGate" role="dialog" aria-labelledby="arTvGateTitle">
+    <form class="ar-tv-gate-card" id="arTvTokenForm">
+      <h2 id="arTvGateTitle">Acesso ao monitor</h2>
+      <p>Informe o token (<code>AR_MONITOR_TOKEN</code>) do servidor. Ex.: <code>?token=seu-token</code> na URL.</p>
+      <label>Token
+        <input type="password" name="token" id="arTvTokenInput" autocomplete="off" required autofocus>
+      </label>
+      <button type="submit">Entrar</button>
+    </form>
+  </div>
+  <script src="/agenda-recebimento/monitor.js"></script>
+</body>
+</html>

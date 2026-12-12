@@ -419,6 +419,14 @@ registerMixFornecedorRoutes(app, {
     dataEmissaoExpr: DATA_EMISSAO_EXPR
 });
 
+const registerAgendaRecebimentoRoutes = require('./modulos/agenda-recebimento');
+registerAgendaRecebimentoRoutes(app, {
+    getPool,
+    getConfNfPool,
+    xml2js,
+    cnpjEfetivo,
+});
+
 /**
  * Expressão SQL: CNPJ ou CPF do destinatário lido dentro de <dest>...</dest>.
  * Não usar o último <CNPJ> do XML inteiro — após <dest> costuma existir <infRespTec><CNPJ>, que quebraria o JOIN com ESTAB.
@@ -1188,6 +1196,70 @@ app.post('/danfe/lote', async (req, res) => {
     res.setHeader('X-Danfe-Ok', String(okChaves.length));
     res.setHeader('X-Danfe-Erros', String(erros.length));
     return res.send(zip.toBuffer());
+});
+
+const XML_LOTE_MAX = Math.min(Math.max(Number(process.env.XML_LOTE_MAX || 10000), 1), 50000);
+
+/** ZIP com XMLs do filtro (lê nfe_xml.XML no SAC). */
+app.post('/xml/lote', async (req, res) => {
+    const brutas = Array.isArray(req.body?.chaves) ? req.body.chaves : [];
+    const chaves = [...new Set(
+        brutas.map((c) => String(c || '').replace(/\D/g, '')).filter((c) => /^\d{44}$/.test(c))
+    )];
+    if (!chaves.length) {
+        return res.status(400).json({ error: 'Informe ao menos uma chave de 44 dígitos.' });
+    }
+    if (chaves.length > XML_LOTE_MAX) {
+        return res.status(400).json({
+            error: `No máximo ${XML_LOTE_MAX} XMLs por vez. Refine o filtro ou baixe em partes.`,
+            max: XML_LOTE_MAX,
+            solicitado: chaves.length
+        });
+    }
+
+    try {
+        const placeholders = chaves.map(() => '?').join(',');
+        const [rows] = await pool.query(
+            `SELECT CHAVE, XML FROM nfe_xml WHERE CHAVE IN (${placeholders})`,
+            chaves
+        );
+        const porChave = new Map();
+        for (const row of rows || []) {
+            const ch = String(row.CHAVE || '').replace(/\D/g, '');
+            if (ch.length === 44 && row.XML != null && row.XML !== '') {
+                porChave.set(ch, row.XML);
+            }
+        }
+
+        const erros = [];
+        const zip = new AdmZip();
+        let ok = 0;
+        for (const chave of chaves) {
+            const xml = porChave.get(chave);
+            if (xml == null) {
+                erros.push(`${chave}: XML não encontrado no banco`);
+                continue;
+            }
+            const buf = Buffer.isBuffer(xml) ? xml : Buffer.from(String(xml), 'utf8');
+            zip.addFile(`nfe-${chave}.xml`, buf);
+            ok += 1;
+        }
+        if (!ok) {
+            return res.status(404).json({ error: 'Nenhum XML encontrado no banco para as chaves informadas.', erros });
+        }
+        if (erros.length) {
+            zip.addFile('_erros.txt', Buffer.from(erros.join('\n'), 'utf8'));
+        }
+        const dataArq = new Date().toISOString().slice(0, 10);
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="xmls-nfe-${dataArq}.zip"`);
+        res.setHeader('X-Xml-Ok', String(ok));
+        res.setHeader('X-Xml-Erros', String(erros.length));
+        return res.send(zip.toBuffer());
+    } catch (error) {
+        console.error('[XML lote]', error);
+        return res.status(500).json({ error: 'Falha ao gerar o lote de XMLs.' });
+    }
 });
 
 // ─────────────────────────────────────────────────────────────

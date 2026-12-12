@@ -1,0 +1,25 @@
+{
+  "name": "Hiper Neto — Monitor de Portão",
+  "short_name": "Monitor Portão",
+  "description": "Monitor de TV da Agenda de Recebimento — uso em kiosk / Android TV",
+  "start_url": "./tv.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#F3F5F8",
+  "theme_color": "#bb0017",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/agenda-recebimento/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/agenda-recebimento/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

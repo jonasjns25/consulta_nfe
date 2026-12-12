@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Monitor Portão</string>
+    <string name="settings_title">Configurar monitor</string>
+    <string name="server_hint">IP:porta do servidor (ex.: 192.168.1.206:3008) — não use localhost na TV</string>
+    <string name="token_hint">Token (ex.: test)</string>
+    <string name="save">Abrir só o monitor TV</string>
+    <string name="reload">Recarregar</string>
+    <string name="open_settings">Configurações</string>
+    <string name="default_host">192.168.1.206:3008</string>
+</resources>
+

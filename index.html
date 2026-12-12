@@ -1599,14 +1599,15 @@
   </style>
 </head>
 <body>
-  <!-- temporario: atalhos de Autorizacao / ConfNF / Mix ocultos; paginas continuam no ar
   <nav class="nav-links">
+    <!-- temporario: atalhos de Autorizacao / ConfNF / Mix ocultos; paginas continuam no ar
     <a href="index.html" class="active"><img src="logo-lumi.png" alt="Lumi NF-e" class="nav-logo"></a>
     <a href="autorizacao-recepcao-xml.html">Autorização de Recepção de XML</a>
     <a href="confnf.html">ConfNF</a>
     <a href="mix-fornecedor.html?v=codfor">Mix Fornecedor</a>
+    -->
+    <a href="agenda-recebimento.html">Agenda de Recebimento</a>
   </nav>
-  -->
   <header>
     <div class="brand">
       <img src="logo-lumi.png" alt="Lumi NF-e" class="brand-logo">
@@ -1887,6 +1888,7 @@
           </div>
           <button type="button" class="btn-secondary" id="btn-export-pdf" disabled title="Relatório em tabela (não é o DANFE)">Exportar PDF</button>
           <button type="button" class="btn-secondary" id="btn-danfes-lote" disabled title="Baixa um ZIP com o DANFE em PDF de cada NF do filtro">Baixar DANFEs</button>
+          <button type="button" class="btn-secondary" id="btn-xmls-lote" disabled title="Baixa um ZIP com o XML de cada NF do filtro">Baixar XMLs</button>
           <button type="button" class="btn-secondary" id="btn-export" disabled>Exportar CSV</button>
         </div>
       </div>
@@ -1999,6 +2001,7 @@
     const btnExport = document.getElementById('btn-export');
     const btnExportPdf = document.getElementById('btn-export-pdf');
     const btnDanfesLote = document.getElementById('btn-danfes-lote');
+    const btnXmlsLote = document.getElementById('btn-xmls-lote');
     const DANFE_LOTE_MAX = 80;
     const btnClear = document.getElementById('btn-clear');
     const btnToggleFiltros = document.getElementById('btn-toggle-filtros');
@@ -2855,6 +2858,7 @@
 
     btnExportPdf.addEventListener('click', gerarRelatorioPdf);
     btnDanfesLote.addEventListener('click', baixarDanfesDoFiltro);
+    if (btnXmlsLote) btnXmlsLote.addEventListener('click', baixarXmlsDoFiltro);
 
     tbody.addEventListener('click', async (event) => {
       if (event.target.closest('select[data-obs-chave]')) return;
@@ -3421,6 +3425,7 @@
       btnExport.disabled = semDados;
       btnExportPdf.disabled = semDados;
       if (btnDanfesLote) btnDanfesLote.disabled = semDados;
+      if (btnXmlsLote) btnXmlsLote.disabled = semDados;
     }
 
     function atualizarStatus(mensagem, tipo = 'info') {
@@ -4022,6 +4027,56 @@
       } finally {
         setLoading(false);
         btnDanfesLote.textContent = textoOriginal;
+        atualizarExportacao();
+      }
+    }
+
+    async function baixarXmlsDoFiltro() {
+      const chaves = chavesDanfeDoFiltro();
+      if (!chaves.length) {
+        mostrarToast('Nenhuma NF com chave válida no filtro atual.', true);
+        return;
+      }
+      if (!confirm(`Baixar ${chaves.length} XML(s) em um arquivo ZIP?`)) return;
+
+      const textoOriginal = btnXmlsLote.textContent;
+      btnXmlsLote.disabled = true;
+      btnXmlsLote.textContent = `Gerando ZIP (${chaves.length})…`;
+      atualizarStatus(`Montando ZIP com ${chaves.length} XML(s)…`, 'info');
+      setLoading(true);
+      try {
+        const resp = await fetch('/xml/lote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chaves })
+        });
+        if (!resp.ok) {
+          const erro = await resp.json().catch(() => ({}));
+          throw new Error(erro?.error || 'Falha ao gerar o lote de XMLs.');
+        }
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `xmls-nfe-${new Date().toISOString().slice(0, 10)}.zip`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        const nOk = resp.headers.get('X-Xml-Ok');
+        const nErr = Number(resp.headers.get('X-Xml-Erros') || 0);
+        const msg = nErr
+          ? `ZIP baixado: ${nOk || chaves.length} XML(s). ${nErr} falha(s) em _erros.txt.`
+          : `ZIP com ${nOk || chaves.length} XML(s) baixado.`;
+        mostrarToast(msg);
+        atualizarStatus(msg, nErr ? 'error' : 'success');
+      } catch (error) {
+        console.error(error);
+        mostrarToast(error?.message || 'Não foi possível baixar os XMLs.', true);
+        atualizarStatus(error?.message || 'Falha ao baixar XMLs.', 'error');
+      } finally {
+        setLoading(false);
+        btnXmlsLote.textContent = textoOriginal;
         atualizarExportacao();
       }
     }
