@@ -14,6 +14,14 @@ const { aplicarMigracoes } = require('./migracao');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+/** checkin_em caiu no dia de São Paulo de hoje? */
+function mesmoDiaCheckin(utcSql) {
+  if (!utcSql) return false;
+  const ms = Date.parse(String(utcSql).replace(' ', 'T') + 'Z');
+  if (!Number.isFinite(ms)) return false;
+  return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === ctrl.dataRefHoje();
+}
+
 function noStore(res) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
 }
@@ -357,6 +365,14 @@ function registerAgendaRecebimentoRoutes(app, options = {}) {
         return res.status(400).json({ erro: 'Só é possível chamar quem está aguardando.' });
       }
 
+      // Pendência de dia anterior: exige check-in feito HOJE antes de ser chamada
+      if (String(carga.data_ref) < ctrl.dataRefHoje() && !mesmoDiaCheckin(carga.checkin_em)) {
+        return res.status(409).json({
+          erro: `Pendência de ${carga.data_ref}: o motorista precisa fazer o check-in antes de ser chamado.`,
+          exige_checkin: true
+        });
+      }
+
       const ate = new Date(Date.now() + ctrl.CHAMADA_SEGUNDOS * 1000)
         .toISOString()
         .slice(0, 19)
@@ -393,6 +409,26 @@ function registerAgendaRecebimentoRoutes(app, options = {}) {
     } catch (err) {
       console.error('[AR] chamar:', err);
       res.status(err.status || 500).json({ erro: err.message || 'Falha ao chamar.' });
+    }
+  });
+
+  // --- Check-in de pendência de dia anterior ---
+  app.post('/api/ar/carga/:id/checkin', requireSessao, async (req, res) => {
+    try {
+      const ctx = await ctxReq(req, getConfNfPool, cnpjEfetivo);
+      const neg = auth.exigirPermissao('chamar', ctx.funcao);
+      if (neg) return negar(res, neg);
+
+      const out = await ctrl.checkinPendente(ctx.pool, {
+        lojaId: ctx.lojaId,
+        matricula: ctx.matricula,
+        id: Number(req.params.id)
+      });
+      if (!out.ok) return res.status(out.status || 400).json(out);
+      return res.json(out);
+    } catch (err) {
+      console.error('[AR] checkin:', err);
+      res.status(err.status || 500).json({ erro: err.message || 'Falha no check-in.' });
     }
   });
 
@@ -478,8 +514,7 @@ function registerAgendaRecebimentoRoutes(app, options = {}) {
              atualizado_em = UTC_TIMESTAMP(), atualizado_por = ?
          WHERE id = ? AND loja_id = ?`,
         [ctrl.joinConferentes(conferentes), ctx.matricula, id, ctx.lojaId]
-      );
-      await ctrl.registrarLog(ctx.pool, {
+      );      await ctrl.registrarLog(ctx.pool, {
         lojaId: ctx.lojaId,
         cargaId: id,
         acao: 'Iniciou a descarga',
@@ -1317,8 +1352,7 @@ function registerAgendaRecebimentoRoutes(app, options = {}) {
       const out = await ajustesSvc.encerrarDia(ctx.pool, {
         lojaId: ctx.lojaId,
         matricula: ctx.matricula,
-        dataRef: b.data || b.data_ref || b.dia || null,
-        manterAbertos: b.manter !== false && b.manterAbertos !== false
+        dataRef: b.data || b.data_ref || b.dia || null
       });
       if (!out.ok) return res.status(out.status || 400).json(out);
       return res.json(out);

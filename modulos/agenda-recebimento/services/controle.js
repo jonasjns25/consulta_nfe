@@ -9,6 +9,9 @@ const agendaSvc = require('./agenda');
 
 const STATUS_FILA = new Set(['aguardando', 'em_descarga']);
 const STATUS_FINAL = new Set(['concluido', 'parcial', 'recusado']);
+
+/** Máximo de pendências antigas mostradas na fila e no monitor. */
+const LIMITE_PENDENTES = 10;
 const TIPOS_CARGA = new Set(['S', 'R', 'C', 'H', 'O']);
 const DIV_TIPOS = new Set([
   'falta', 'sobra', 'avaria', 'validade', 'produto_errado', 'documento', 'outro'
@@ -26,6 +29,57 @@ function t(nome) {
 
 function dataRefHoje() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+}
+
+/** Minutos desde a meia-noite no fuso da loja. */
+function agoraSpMin() {
+  const s = new Date().toLocaleTimeString('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    hour12: false
+  });
+  const m = String(s).match(/^(\d{1,2}):(\d{2})/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** TIME do MySQL (string ou Date) → minutos desde a meia-noite. */
+function horaMinDe(v) {
+  if (v == null) return null;
+  let s;
+  if (typeof v === 'string') s = v;
+  else if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    s = `${String(v.getUTCHours()).padStart(2, '0')}:${String(v.getUTCMinutes()).padStart(2, '0')}`;
+  } else s = String(v);
+  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** O instante UTC caiu no mesmo dia (fuso da loja) que dataRef? */
+function mesmoDiaSp(utcSql, dataRef) {
+  if (!utcSql || !dataRef) return false;
+  let ms;
+  if (utcSql instanceof Date) ms = utcSql.getTime();
+  else {
+    const s = String(utcSql).trim();
+    ms = Date.parse(
+      /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)
+        ? s.replace(' ', 'T') + 'Z'
+        : s
+    );
+  }
+  if (!Number.isFinite(ms)) return false;
+  return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === dataRef;
+}
+
+/** DATE/DATETIME → YYYY-MM-DD no fuso da loja (para logs). */
+function diaSql(v) {
+  if (v == null) return '';
+  if (v instanceof Date) {
+    return Number.isNaN(v.getTime())
+      ? ''
+      : v.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  }
+  const m = String(v).match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : String(v).slice(0, 10);
 }
 
 function agoraUtcSql() {
@@ -302,9 +356,10 @@ function mapCarga(row, nfs, extras = {}) {
     div_tipos: String(row.div_tipos || '').split('|').filter(Boolean),
     div_obs: row.div_obs || '',
     motivo_recusa: row.motivo_recusa || '',
+    checkin_em: row.checkin_em || null,
     sefaz_pendente: Boolean(row.sefaz_pendente),
     dia_encerrado: Boolean(row.dia_encerrado),
-    data_ref: row.data_ref,
+    data_ref: diaSql(row.data_ref),
     nfs: nfs || [],
     ...extras
   };
@@ -318,6 +373,149 @@ async function carregarCarga(pool, lojaId, cargaId) {
   if (!rows || !rows[0]) return null;
   const nfs = await listarNfs(pool, cargaId);
   return mapCarga(rows[0], nfs);
+}
+
+/**
+ * Pendências de dias anteriores sem check-in: passada a janela do dia, viram
+ * nao_compareceu (o motorista precisa reagendar). Rodada de forma lazy no listarDia.
+ */
+async function expirarPendenciasAntigas(pool, lojaId, param) {
+  const hoje = dataRefHoje();
+  const limite = horaMinDe(param && param.janela_inicio);
+  const agora = agoraSpMin();
+  const tol = Math.max(0, Number(param && param.tolerancia_agenda_min) || 0);
+  if (limite == null || agora == null || agora <= limite + tol) {
+    return { ok: true, expiradas: 0, pulado: true };
+  }
+
+  const [rows] = await pool.query(
+    `SELECT id, ordem, data_ref, checkin_em FROM ${t('ar_carga')}
+     WHERE loja_id = ? AND data_ref < ? AND dia_encerrado = 0
+       AND status = 'aguardando'`,
+    [lojaId, hoje]
+  );
+  const cargas = (rows || []).filter((c) => !mesmoDiaSp(c.checkin_em, hoje));
+  if (!cargas.length) return { ok: true, expiradas: 0, pulado: false };
+
+  const ids = cargas.map((c) => c.id);
+  const placeholders = ids.map(() => '?').join(',');
+  await pool.query(
+    `UPDATE ${t('ar_carga')}
+     SET status = 'nao_compareceu', fim_em = UTC_TIMESTAMP(),
+         dia_encerrado = 1, atualizado_em = UTC_TIMESTAMP(), atualizado_por = 'sistema'
+     WHERE loja_id = ? AND id IN (${placeholders})`,
+    [lojaId, ...ids]
+  );
+
+  for (const c of cargas) {
+    await registrarLog(pool, {
+      lojaId,
+      cargaId: c.id,
+      acao: 'Pendência expirou sem check-in',
+      detalhe: `Dia ${diaSql(c.data_ref)} · ordem ${String(c.ordem).padStart(2, '0')} → não compareceu`,
+      usuarioId: 'sistema'
+    });
+  }
+
+  return { ok: true, expiradas: ids.length, pulado: false, ids };
+}
+
+/**
+ * Carrega em aberto de dias ANTERIORES: ainda aguardam (ou descarregam) e o dia
+ * não foi encerrado. Elas mantêm a prioridade e são chamadas antes da fila do dia.
+ */
+async function listarPendentesAnteriores(pool, lojaId, dataRef, limite) {
+  const dia = dataRef || dataRefHoje();
+  const lim = Number.isFinite(limite) && limite > 0 ? Math.floor(limite) : 0;
+  const params = [lojaId, dia];
+  let sql = `SELECT * FROM ${t('ar_carga')}
+     WHERE loja_id = ? AND data_ref < ? AND dia_encerrado = 0
+       AND status IN ('aguardando','em_descarga')
+     ORDER BY data_ref ASC, ordem ASC`;
+  if (lim) {
+    sql += ' LIMIT ?';
+    params.push(lim);
+  }
+  const [rows] = await pool.query(sql, params);
+  const out = [];
+  for (const row of rows || []) {
+    const nfs = await listarNfs(pool, row.id);
+    out.push(mapCarga(row, nfs));
+  }
+  return out;
+}
+
+/** Existe pendência anterior (em aberto, dia não encerrado) para este telefone/placa? */
+async function temPendenciaAnterior(pool, lojaId, { telefone, placa }) {
+  const tel = telefoneDigitos(telefone);
+  const pl = placaNorm(placa);
+  if (!tel && !pl) return null;
+  const [rows] = await pool.query(
+    `SELECT id, ordem, data_ref, telefone, placa, motorista_nome FROM ${t('ar_carga')}
+     WHERE loja_id = ? AND data_ref < ? AND dia_encerrado = 0
+       AND status IN ('aguardando','em_descarga')`,
+    [lojaId, dataRefHoje()]
+  );
+  for (const r of rows || []) {
+    if (tel && telefoneDigitos(r.telefone) === tel) return r;
+    if (pl && placaNorm(r.placa) === pl) return r;
+  }
+  return null;
+}
+
+/**
+ * Check-in de pendência de dia anterior: confirma a presença do motorista no
+ * primeiro horário. Dentro da janela marca checkin_em; fora dela recusa.
+ */
+async function checkinPendente(pool, { lojaId, matricula, id }) {
+  const carga = await carregarCarga(pool, lojaId, id);
+  if (!carga) return { ok: false, status: 404, erro: 'Carga não encontrada.' };
+
+  const hoje = dataRefHoje();
+  if (String(carga.data_ref) >= hoje) {
+    return { ok: false, status: 400, erro: 'Esta carga não é pendência de dia anterior.' };
+  }
+  if (!STATUS_FILA.has(carga.status) || carga.dia_encerrado) {
+    return { ok: false, status: 400, erro: 'Só há check-in em pendência ainda em aberto.' };
+  }
+  if (carga.status === 'em_descarga') {
+    return { ok: true, ja_descarga: true, carga };
+  }
+
+  const param = await garantirParametro(pool, lojaId, matricula);
+  const limite = horaMinDe(param.janela_inicio);
+  const agora = agoraSpMin();
+  const tol = Math.max(0, Number(param.tolerancia_agenda_min) || 0);
+  if (limite != null && agora != null && agora > limite + tol) {
+    const hhmm = `${String(Math.floor(limite / 60)).padStart(2, '0')}:${String(limite % 60).padStart(2, '0')}`;
+    return {
+      ok: false,
+      status: 409,
+      fora_da_janela: true,
+      erro: `Check-in de pendência só até ${hhmm} + ${tol} min. Fora disso, finalize a pendência e agende de novo.`
+    };
+  }
+
+  const por = String(matricula || '').slice(0, 20);
+  await pool.query(
+    `UPDATE ${t('ar_carga')}
+     SET checkin_em = UTC_TIMESTAMP(), atualizado_em = UTC_TIMESTAMP(), atualizado_por = ?
+     WHERE id = ? AND loja_id = ?`,
+    [por, carga.id, lojaId]
+  );
+  await registrarLog(pool, {
+    lojaId,
+    cargaId: carga.id,
+    acao: 'Confirmou presença da pendência',
+    detalhe: `Pendência de ${diaSql(carga.data_ref)}, ordem ${String(carga.ordem).padStart(2, '0')}`,
+    usuarioId: matricula
+  });
+
+  return {
+    ok: true,
+    checkin_em: agoraUtcSql(),
+    carga: await carregarCarga(pool, lojaId, carga.id)
+  };
 }
 
 function ordenarFila(lista) {
@@ -339,6 +537,13 @@ function ordenarFila(lista) {
 async function listarDia(pool, lojaId, dataRef) {
   const dia = dataRef || dataRefHoje();
   const param = await garantirParametro(pool, lojaId, 'sistema');
+
+  // Pendências de dias anteriores sem check-in expiram após a janela do dia
+  try {
+    await expirarPendenciasAntigas(pool, lojaId, param);
+  } catch (err) {
+    console.error('[AR] expirar pendências:', err.message || err);
+  }
 
   // Não compareceu (lazy): após janela do dia ou em data passada
   try {
@@ -374,6 +579,25 @@ async function listarDia(pool, lojaId, dataRef) {
 
   const emDescarga = cargas.filter((c) => c.status === 'em_descarga');
   const fila = ordenarFila(cargas);
+
+  // Pendências de dias anteriores: mesma carga/ordem, mas chamadas antes da fila do dia.
+  let pendentes = [];
+  try {
+    pendentes = await listarPendentesAnteriores(pool, lojaId, dia, LIMITE_PENDENTES);
+  } catch (err) {
+    console.error('[AR] pendentes anteriores:', err.message || err);
+    pendentes = [];
+  }
+  pendentes.forEach((p) => {
+    p.checkin_ok = mesmoDiaSp(p.checkin_em, dia);
+  });
+  const horaMin = horaMinDe(param.janela_inicio);
+  const agoraMin = agoraSpMin();
+  const checkinLimiteMin = horaMin == null
+    ? null
+    : horaMin + Math.max(0, Number(param.tolerancia_agenda_min) || 0);
+  const possoCheckin = checkinLimiteMin == null || agoraMin == null || agoraMin <= checkinLimiteMin;
+
   const finalizados = cargas
     .filter((c) => STATUS_FINAL.has(c.status))
     .sort((a, b) => String(b.fim_em || '').localeCompare(String(a.fim_em || '')));
@@ -480,6 +704,13 @@ async function listarDia(pool, lojaId, dataRef) {
       livre_slots: Math.max(0, capacidade - emDescarga.length)
     },
     fila,
+    pendentes,
+    pendentes_checkin: {
+      permitido: possoCheckin,
+      limite: checkinLimiteMin,
+      agora: agoraMin
+    },
+    checkin_hoje: dataRefHoje(),
     finalizados,
     agendados,
     conferentes,
@@ -547,7 +778,6 @@ async function registrarChegada(pool, ctx) {
           erro: `NF-e ${chave} já registrada (ordem ${String(usada.ordem).padStart(2, '0')}, ${usada.data_ref}).`
         };
       }
-
       // Bloqueio SEFAZ no servidor (não confiar só no bipar do front)
       let situacao = String(
         item.sefaz_situacao || (item.sefaz && item.sefaz.situacao) || ''
@@ -617,6 +847,20 @@ async function registrarChegada(pool, ctx) {
       erro: dup.tipo === 'telefone'
         ? `${quem} já está ${onde}, ordem ${String(dup.carga.ordem).padStart(2, '0')}.`
         : `A placa ${dup.carga.placa} já está ${onde}, ordem ${String(dup.carga.ordem).padStart(2, '0')}.`
+    };
+  }
+
+  // Pendência de dia anterior: em vez de registrar de novo, o motorista faz o
+  // check-in na carga que já existe (mantém a ordem dele).
+  const pend = await temPendenciaAnterior(pool, lojaId, { telefone, placa });
+  if (pend) {
+    return {
+      ok: false,
+      status: 409,
+      erro: pend.placa
+        ? `A placa ${pend.placa} tem pendência de ${diaSql(pend.data_ref)} (ordem ${String(pend.ordem).padStart(2, '0')}). Faça o check-in no Controle.`
+        : `${pend.motorista_nome || 'Esse motorista'} tem pendência de ${diaSql(pend.data_ref)} (ordem ${String(pend.ordem).padStart(2, '0')}). Faça o check-in no Controle.`,
+      pendente: { id: pend.id, ordem: pend.ordem, data_ref: diaSql(pend.data_ref) }
     };
   }
 
@@ -839,6 +1083,15 @@ module.exports = {
   registrarLog,
   chaveJaUsada,
   duplicataFilaAtiva,
+  temPendenciaAnterior,
+  checkinPendente,
+  expirarPendenciasAntigas,
+  listarPendentesAnteriores,
+  mesmoDiaSp,
+  diaSql,
+  LIMITE_PENDENTES,
+  horaMinDe,
+  agoraSpMin,
   buscarMotorista,
   carregarCarga,
   listarLogs,

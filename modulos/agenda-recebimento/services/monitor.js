@@ -173,6 +173,7 @@ async function montarPayload(pool, req) {
   const descCrit = Number(param.descarga_critico_min) || 120;
 
   const filaFull = dia.fila || [];
+  const pendFull = dia.pendentes || [];
   const emDescarga = (dia.portao && dia.portao.em_descarga) || [];
 
   const portaoItens = emDescarga.map((c) => {
@@ -194,15 +195,38 @@ async function montarPayload(pool, req) {
     };
   });
 
+  // Pendências de dias anteriores entram na frente da fila (mantêm a ordem delas).
+  const pendentes = pendFull.map((c) => {
+    const ident = displayDeCarga(c);
+    const espera = esperaMs(c, agoraMs);
+    return {
+      id: c.id,
+      display: ident.display,
+      placa: ident.placa || null,
+      placa_fmt: ident.placa_fmt || null,
+      fornecedor: c.fornecedor_nome || '',
+      transportadora: c.transportadora || '',
+      tipo_carga: c.tipo_carga || 'O',
+      tipo_label: TIPOS_LABEL[c.tipo_carga] || TIPOS_LABEL.O,
+      chegada_em: c.chegada_em || null,
+      espera_ms: espera,
+      nivel: nivelAlerta(espera, esperaAten, esperaCrit),
+      prioridade: true,
+      pendente: true,
+      data_ref: c.data_ref || null,
+      checkin_ok: Boolean(c.checkin_ok),
+      chamado_recente: false
+    };
+  });
+
   const filaLimite = MAX_FILA_TV > 0 ? filaFull.slice(0, MAX_FILA_TV) : filaFull;
-  const fila = filaLimite.map((c, i) => {
+  const filaDoDia = filaLimite.map((c) => {
     const ident = displayDeCarga(c);
     const espera = esperaMs(c, agoraMs);
     const chamadaMs = parseUtcMs(c.chamada_em);
     const chamadoRecente = Number.isFinite(chamadaMs)
       && (agoraMs - chamadaMs) < CHAMADO_RECENTE_MS;
     return {
-      vez: i + 1,
       id: c.id,
       display: ident.display,
       placa: ident.placa || null,
@@ -215,10 +239,16 @@ async function montarPayload(pool, req) {
       espera_ms: espera,
       nivel: nivelAlerta(espera, esperaAten, esperaCrit),
       prioridade: Boolean(c.prioridade),
-      chamado_recente: Boolean(chamadoRecente),
-      proximo: i === 0
+      pendente: false,
+      chamado_recente: Boolean(chamadoRecente)
     };
   });
+
+  const fila = pendentes.concat(filaDoDia).map((c, i) => ({
+    ...c,
+    vez: i + 1,
+    proximo: i === 0
+  }));
 
   const agendadosFull = (dia.agendados || [])
     .filter((a) => a.situacao !== 'chegou' && a.situacao !== 'nao_compareceu');
@@ -255,6 +285,7 @@ async function montarPayload(pool, req) {
   if (chamadaId && Number.isFinite(ateMs) && ateMs > agoraMs) {
     let carga = filaFull.find((c) => Number(c.id) === chamadaId)
       || emDescarga.find((c) => Number(c.id) === chamadaId)
+      || pendFull.find((c) => Number(c.id) === chamadaId)
       || null;
     if (!carga) {
       carga = await ctrl.carregarCarga(pool, lojaId, chamadaId);
@@ -331,11 +362,12 @@ async function montarPayload(pool, req) {
         : null
     },
     fila,
-    fila_total: filaFull.length,
+    fila_total: pendFull.length + filaFull.length,
+    pendentes_total: pendFull.length,
     agendados,
     agendados_total: agendadosFull.length,
     numeros: {
-      fila: filaFull.length,
+      fila: pendFull.length + filaFull.length,
       descarga: emDescarga.length,
       concluidos: (dia.numeros && dia.numeros.concluidos) || 0,
       espera_media_ms: esperaMedia,

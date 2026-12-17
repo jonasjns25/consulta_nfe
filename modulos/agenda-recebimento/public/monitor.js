@@ -350,7 +350,8 @@
       const badges = [
         c.proximo ? '<span class="ar-tg ar-nx">Próximo</span>' : '',
         c.chamado_recente ? '<span class="ar-tg ar-cl">Chamado ao portão</span>' : '',
-        c.prioridade ? '<span class="ar-tg ar-pr">Prioridade</span>' : ''
+        c.pendente ? '<span class="ar-tg ar-pd">Pendência de ontem</span>' : '',
+        c.prioridade && !c.pendente ? '<span class="ar-tg ar-pr">Prioridade</span>' : ''
       ].filter(Boolean).join('');
       return `<div class="ar-tq-r ar-w${nivel}${c.proximo ? ' ar-next' : ''}">
         ${badges ? `<div class="ar-tq-badges">${badges}</div>` : ''}

@@ -563,10 +563,11 @@ async function excluirMotorista(pool, { lojaId, matricula, id }) {
 /* ---- Encerrar / reabrir ---- */
 
 /**
- * Marca dia_encerrado=1 nas cargas do dia (exceto as que ainda aguardam/descarregam se manterAbertos).
- * Elas saem do Controle e seguem visíveis no Histórico/Indicadores.
+ * Encerra o dia: marca dia_encerrado=1 só nos registros já finalizados.
+ * As cargas ainda em aberto (aguardando/em_descarga) NÃO são encerradas —
+ * elas passam a ser pendências do dia seguinte (fila prioritária com check-in).
  */
-async function encerrarDia(pool, { lojaId, matricula, dataRef, manterAbertos }) {
+async function encerrarDia(pool, { lojaId, matricula, dataRef }) {
   const dia = dataRef || ctrl.dataRefHoje();
   const por = String(matricula || '').slice(0, 20);
 
@@ -577,37 +578,40 @@ async function encerrarDia(pool, { lojaId, matricula, dataRef, manterAbertos }) 
   );
   const cargas = rows || [];
   if (!cargas.length) {
-    return { ok: false, status: 400, erro: 'A fila já está vazia para este dia.' };
+    return { ok: true, data_ref: dia, encerrados: 0, pendentes: 0, ids: [] };
   }
 
   const abertos = cargas.filter((c) => ctrl.STATUS_FILA.has(c.status));
   const ids = cargas
-    .filter((c) => !(manterAbertos && ctrl.STATUS_FILA.has(c.status)))
+    .filter((c) => !ctrl.STATUS_FILA.has(c.status))
     .map((c) => c.id);
 
-  if (!ids.length) {
-    return {
-      ok: false,
-      status: 400,
-      erro: 'Não há o que encerrar: todos os registros estão em aberto.',
-      abertos: abertos.length
-    };
+  if (ids.length) {
+    const placeholders = ids.map(() => '?').join(',');
+    await pool.query(
+      `UPDATE ${t('ar_carga')}
+       SET dia_encerrado = 1, atualizado_em = UTC_TIMESTAMP(), atualizado_por = ?
+       WHERE loja_id = ? AND id IN (${placeholders})`,
+      [por, lojaId, ...ids]
+    );
+
+    for (const id of ids) {
+      await ctrl.registrarLog(pool, {
+        lojaId,
+        cargaId: id,
+        acao: 'Encerrou o dia',
+        detalhe: `Dia ${dia}`,
+        usuarioId: matricula
+      });
+    }
   }
 
-  const placeholders = ids.map(() => '?').join(',');
-  await pool.query(
-    `UPDATE ${t('ar_carga')}
-     SET dia_encerrado = 1, atualizado_em = UTC_TIMESTAMP(), atualizado_por = ?
-     WHERE loja_id = ? AND id IN (${placeholders})`,
-    [por, lojaId, ...ids]
-  );
-
-  for (const id of ids) {
+  for (const c of abertos) {
     await ctrl.registrarLog(pool, {
       lojaId,
-      cargaId: id,
-      acao: 'Encerrou o dia',
-      detalhe: `Dia ${dia}`,
+      cargaId: c.id,
+      acao: 'Pendência para o dia seguinte',
+      detalhe: `Dia ${dia} · ordem ${String(c.ordem).padStart(2, '0')} segue em aberto`,
       usuarioId: matricula
     });
   }
@@ -616,7 +620,8 @@ async function encerrarDia(pool, { lojaId, matricula, dataRef, manterAbertos }) 
     ok: true,
     data_ref: dia,
     encerrados: ids.length,
-    mantidos_abertos: manterAbertos ? abertos.length : 0,
+    pendentes: abertos.length,
+    manter_abertos: abertos.length,
     ids
   };
 }
@@ -662,7 +667,7 @@ async function finalizarPendenciasAntigas(pool, { lojaId, matricula, ateData }) 
       lojaId,
       cargaId: c.id,
       acao: 'Finalizou pendência antiga',
-      detalhe: `Dia ${c.data_ref} · ordem ${String(c.ordem).padStart(2, '0')} → não compareceu`,
+      detalhe: `Dia ${ctrl.diaSql(c.data_ref)} · ordem ${String(c.ordem).padStart(2, '0')} → não compareceu`,
       usuarioId: matricula
     });
   }
@@ -671,7 +676,7 @@ async function finalizarPendenciasAntigas(pool, { lojaId, matricula, ateData }) 
     ok: true,
     ate: corte,
     finalizadas: ids.length,
-    dias: [...new Set(cargas.map((c) => c.data_ref))],
+    dias: [...new Set(cargas.map((c) => ctrl.diaSql(c.data_ref)))],
     ids
   };
 }

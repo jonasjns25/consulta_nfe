@@ -579,6 +579,7 @@
 .ar-app.ar-monitor .ar-tg.ar-nx { background: var(--ar-red); color: #fff; }
 .ar-app.ar-monitor .ar-tg.ar-cl { background: var(--ar-violet-bg); color: var(--ar-violet); }
 .ar-app.ar-monitor .ar-tg.ar-pr { background: var(--ar-ink); color: #fff; }
+.ar-app.ar-monitor .ar-tg.ar-pd { background: #FFE4E6; color: #9F1239; border: 1px solid #FECDD3; }
 .ar-app.ar-monitor .ar-tv-more {
   font-size: 1.6vw;
   color: var(--ar-mut);
@@ -1058,6 +1059,19 @@
   border-top: 1px solid var(--ar-line-2);
 }
 .ar-app .ar-qlist > .ar-qr:first-child { border-top: 0; }
+/* Pendências de dias anteriores: chamadas antes da fila do dia */
+.ar-app .ar-pend-h {
+  padding: 10px 18px;
+  font: 500 12px/1.4 var(--ar-f);
+  color: var(--ar-red-ink);
+  background: #FFF6F7;
+  border-top: 1px solid var(--ar-line-2);
+}
+.ar-app .ar-qlist > .ar-pend-h:first-child { border-top: 0; }
+.ar-app .ar-qr.ar-pend { background: #FFFBFB; }
+.ar-app .ar-qr.ar-pend .ar-pos { color: #9AA0A9; }
+.ar-app .ar-qr.ar-pend.ar-okp { background: #F7FCF8; }
+.ar-app .ar-qr.ar-pend.ar-okp .ar-pos { color: var(--ar-red); }
 .ar-app .ar-qr .ar-pos {
   font: 600 26px/1 var(--ar-f-num);
   color: #9AA0A9;

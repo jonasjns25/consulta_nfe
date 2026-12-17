@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS `ar_carga` (
   `div_obs` TEXT,
   `fotos` TEXT,
   `motivo_recusa` VARCHAR(500) NOT NULL DEFAULT '',
+  `checkin_em` DATETIME DEFAULT NULL,
   `sefaz_pendente` TINYINT(1) NOT NULL DEFAULT 0,
   `pedido_id` VARCHAR(40) DEFAULT NULL,
   `dia_encerrado` TINYINT(1) NOT NULL DEFAULT 0,

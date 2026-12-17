@@ -594,6 +594,11 @@
   background: #0f172a;
   color: #fff;
 }
+.ar-app.ar-monitor .ar-tg.ar-pd {
+  background: #ffe4e6;
+  color: #9f1239;
+  border: 1px solid #fecdd3;
+}
 
 .ar-app.ar-monitor .ar-tv-empty {
   border: 2px dashed #e2e8f0;

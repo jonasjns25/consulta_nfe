@@ -131,6 +131,13 @@
     return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   }
 
+  /** Minutos desde a meia-noite → HH:MM. */
+  function hhmmMin(min) {
+    if (min == null || !Number.isFinite(Number(min))) return '—';
+    const m = Math.max(0, Number(min));
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
+  }
+
   function duracao(ms) {
     if (ms == null || ms < 0) return '—';
     const m = Math.floor(ms / 60000);
@@ -771,18 +778,56 @@
     }
   }
 
+  /** Bloco das pendências de dias anteriores (chamadas antes da fila do dia). */
+  function cardPendente(c) {
+    const ok = Boolean(c.checkin_ok);
+    return `<div class="ar-qr ar-pend${ok ? ' ar-okp' : ''}">
+      <div class="ar-pos">${p2(c.ordem)}</div>
+      ${placaHtml(c.placa)}
+      <div class="ar-who2">
+        <b>${esc(c.fornecedor_nome)}</b>
+        <small>${esc(c.motorista_nome)} · ${esc(telFmt(c.telefone))}</small>
+        <div class="ar-tags">
+          <span class="ar-tag ar-prio">Pendência ${esc(diaBRde(c.data_ref))}</span>
+          ${ok
+            ? '<span class="ar-tag ar-ok">Presença confirmada</span>'
+            : '<span class="ar-tag ar-R">Sem check-in</span>'}
+          ${tipoHtml(c.tipo_carga)}
+        </div>
+        <div class="ar-note-l">${(c.nfs || []).length} NF · ${c.vol_nf || 0} vol.</div>
+      </div>
+      <div class="ar-when">Chegada<br><b>${hhmm(c.chegada_em)}</b></div>
+      <div class="ar-acts">
+        ${ok
+          ? (pode('chamar')
+            ? `<button type="button" class="ar-btn ar-sm ar-pri" data-act="chamar" data-id="${c.id}">${c.chamada_em ? 'Chamar de novo' : 'Chamar'}</button>`
+            : '')
+          : (pode('chamar')
+            ? `<button type="button" class="ar-btn ar-sm" data-act="checkin" data-id="${c.id}">Check-in</button>`
+            : '')}
+        ${menuCarga(c, 'fila')}
+      </div>
+    </div>`;
+  }
+
   function renderFila() {
     const el = root.querySelector('[data-ar-fila]');
     const nEl = root.querySelector('[data-ar-nfila]');
     if (!el || !dia) return;
     const fila = dia.fila || [];
-    if (nEl) nEl.textContent = String(fila.length);
-    if (!fila.length) {
+    const pends = dia.pendentes || [];
+    if (nEl) nEl.textContent = String(fila.length + pends.length);
+    if (!fila.length && !pends.length) {
       el.innerHTML = '<div class="ar-empty-row">Fila vazia.</div>';
       return;
     }
+    const chk = dia.pendentes_checkin || {};
+    const avisoChk = chk.limite == null
+      ? ''
+      : `<div class="ar-pend-h">Pendências de dias anteriores — o motorista precisa fazer o check-in até ${hhmmMin(chk.limite)}${chk.permitido ? '' : ` (janela encerrada, já passa de ${hhmmMin(chk.agora)})`}.</div>`;
+    const blocoPend = pends.length ? avisoChk + pends.map(cardPendente).join('') : '';
     const p = dia.parametros || {};
-    el.innerHTML = fila.map((c, idx) => {
+    const listaFila = fila.map((c, idx) => {
       const ms = esperaMs(c);
       const alerta = alertaEspera(ms, p);
       const pct = Math.min(100, (ms / 60000) / ((p.espera_critico_min || 90)) * 100);
@@ -822,6 +867,7 @@
         </div>
       </div>`;
     }).join('');
+    el.innerHTML = blocoPend + listaFila;
   }
 
   function renderFin() {
@@ -1314,8 +1360,7 @@
           const a2 = (agendaData && agendaData.todos || []).find((x) => Number(x.id) === id);
           if (a2) editarFormAgenda(a2);
         }
-      } else if (act === 'ag-del') {
-        const a = (agendaData && agendaData.todos || []).find((x) => Number(x.id) === id);
+      } else if (act === 'ag-del') {        const a = (agendaData && agendaData.todos || []).find((x) => Number(x.id) === id);
         dlg.abrir({
           titulo: 'Excluir agendamento?',
           sub: a
@@ -1335,6 +1380,14 @@
             }
           }
         });
+      } else if (act === 'checkin') {
+        try {
+          await api('/api/ar/carga/' + id + '/checkin', { method: 'POST', body: '{}' });
+          aviso('Presença confirmada. A pendência foi liberada para chamada.');
+          await carregarDia();
+        } catch (e) {
+          aviso(e.message || 'Falha no check-in', 'e');
+        }
       }
     } catch (e) {
       aviso(e.message || 'Falha', 'e');
@@ -2364,21 +2417,21 @@
         titulo: 'Encerrar o dia',
         ok: 'Encerrar o dia',
         classe: 'warn',
-        sub: 'Os registros vão para o histórico e continuam em Histórico e Indicadores.',
+        sub: 'Os registros finalizados vão para o histórico. Os que ainda aguardam ou descarregam viram pendências do dia seguinte, com prioridade na fila e check-in do motorista.',
         campos: `<label>Dia do histórico<input type="date" name="dia" value="${esc(dataRef)}"></label>
           ${abertos.length
-            ? `<label class="ar-chk"><input type="checkbox" name="manter" checked> Manter na fila os ${abertos.length} caminhões que ainda aguardam ou descarregam</label>`
+            ? `<p class="ar-note" style="margin:6px 0 0">${abertos.length === 1 ? '1 caminhão segue' : abertos.length + ' caminhões seguem'} em aberto e ${abertos.length === 1 ? 'vira pendência' : 'viram pendências'} do próximo dia.</p>`
             : ''}`,
-        async aoConfirmar(d, formEl) {
+        async aoConfirmar(d) {
           if (!d.dia) return 'Informe o dia.';
-          const manterEl = formEl.querySelector('[name=manter]');
-          const manter = manterEl ? manterEl.checked : false;
           try {
             const out = await api('/api/ar/encerrar-dia', {
               method: 'POST',
-              body: JSON.stringify({ data: d.dia, manter })
+              body: JSON.stringify({ data: d.dia })
             });
-            aviso(pl(out.encerrados, 'registro enviado', 'registros enviados') + ' ao histórico.');
+            const pend = Number(out.pendentes) || 0;
+            aviso(pl(out.encerrados, 'registro enviado', 'registros enviados') + ' ao histórico.' +
+              (pend ? ` ${pl(pend, 'pendência segue', 'pendências seguem')} para o dia seguinte.` : ''));
             await carregarDia();
           } catch (e) {
             return e.message;
