@@ -295,7 +295,8 @@ function registerAgendaRecebimentoRoutes(app, options = {}) {
         const dup = await ctrl.duplicataFilaAtiva(ctx.pool, ctx.lojaId, {
           telefone,
           placa,
-          excluirCargaId: id
+          excluirCargaId: id,
+          dataRef: carga.data_ref
         });
         if (dup) {
           return res.status(409).json({
@@ -1324,6 +1325,25 @@ function registerAgendaRecebimentoRoutes(app, options = {}) {
     } catch (err) {
       console.error('[AR] encerrar-dia:', err);
       res.status(err.status || 500).json({ erro: err.message || 'Falha ao encerrar o dia.' });
+    }
+  });
+
+  // Finalizar pendências antigas (encarregado): libera bloqueio de duplicata
+  app.post('/api/ar/pendencias/finalizar', requireSessao, async (req, res) => {
+    try {
+      const ctx = await ctxReq(req, getConfNfPool, cnpjEfetivo);
+      const neg = auth.exigirPermissao('encerrar_dia', ctx.funcao);
+      if (neg) return negar(res, neg);
+      const b = req.body || {};
+      const out = await ajustesSvc.finalizarPendenciasAntigas(ctx.pool, {
+        lojaId: ctx.lojaId,
+        matricula: ctx.matricula,
+        ateData: b.ate || b.data || null
+      });
+      return res.json(out);
+    } catch (err) {
+      console.error('[AR] pendencias/finalizar:', err);
+      res.status(err.status || 500).json({ erro: err.message || 'Falha ao finalizar pendências.' });
     }
   });
 

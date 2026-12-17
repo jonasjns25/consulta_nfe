@@ -134,12 +134,18 @@ async function chaveJaUsada(pool, chave) {
   return rows && rows[0] ? rows[0] : null;
 }
 
-async function duplicataFilaAtiva(pool, lojaId, { telefone, placa, excluirCargaId }) {
+async function duplicataFilaAtiva(pool, lojaId, { telefone, placa, excluirCargaId, dataRef }) {
   const tel = telefoneDigitos(telefone);
   const pl = placaNorm(placa);
   const params = [lojaId];
-  let sql = `SELECT id, ordem, status, telefone, placa, motorista_nome FROM ${t('ar_carga')}
-    WHERE loja_id = ? AND status IN ('aguardando','em_descarga')`;
+  // Só bloqueia duplicata do MESMO dia: registro esquecido em data anterior
+  // não pode travar a chegada de hoje (use "Finalizar pendências" para limpar).
+  let sql = `SELECT id, ordem, status, telefone, placa, motorista_nome, data_ref FROM ${t('ar_carga')}
+    WHERE loja_id = ? AND status IN ('aguardando','em_descarga') AND dia_encerrado = 0`;
+  if (dataRef) {
+    sql += ' AND data_ref = ?';
+    params.push(dataRef);
+  }
   if (excluirCargaId) {
     sql += ' AND id <> ?';
     params.push(excluirCargaId);
@@ -601,7 +607,7 @@ async function registrarChegada(pool, ctx) {
 
   if (!fornecedor) return { ok: false, status: 400, erro: 'Informe o fornecedor.' };
 
-  const dup = await duplicataFilaAtiva(pool, lojaId, { telefone, placa });
+  const dup = await duplicataFilaAtiva(pool, lojaId, { telefone, placa, dataRef: dataRefHoje() });
   if (dup) {
     const quem = dup.carga.motorista_nome || 'Esse motorista';
     const onde = dup.carga.status === 'aguardando' ? 'na fila' : 'descarregando';

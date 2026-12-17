@@ -622,6 +622,61 @@ async function encerrarDia(pool, { lojaId, matricula, dataRef, manterAbertos }) 
 }
 
 /**
+ * Finaliza pendências antigas: cargas em aberto (aguardando/em_descarga) de
+ * dias anteriores viram nao_compareceu, liberando o bloqueio de duplicata.
+ * Preserva o dia atual.
+ */
+async function finalizarPendenciasAntigas(pool, { lojaId, matricula, ateData }) {
+  const hoje = ctrl.dataRefHoje();
+  const corte = /^\d{4}-\d{2}-\d{2}$/.test(String(ateData || ''))
+    ? String(ateData)
+    : hoje;
+  const por = String(matricula || '').slice(0, 20);
+
+  const [rows] = await pool.query(
+    `SELECT id, ordem, data_ref, status FROM ${t('ar_carga')}
+     WHERE loja_id = ? AND status IN ('aguardando','em_descarga') AND data_ref < ?
+     ORDER BY data_ref ASC`,
+    [lojaId, corte]
+  );
+  const cargas = rows || [];
+  if (!cargas.length) {
+    return { ok: true, finalizadas: 0, ids: [], ate: corte };
+  }
+
+  const ids = cargas.map((c) => c.id);
+  const placeholders = ids.map(() => '?').join(',');
+  await pool.query(
+    `UPDATE ${t('ar_carga')}
+     SET status = 'nao_compareceu',
+         fim_em = UTC_TIMESTAMP(),
+         dia_encerrado = 1,
+         atualizado_em = UTC_TIMESTAMP(),
+         atualizado_por = ?
+     WHERE loja_id = ? AND id IN (${placeholders})`,
+    [por, lojaId, ...ids]
+  );
+
+  for (const c of cargas) {
+    await ctrl.registrarLog(pool, {
+      lojaId,
+      cargaId: c.id,
+      acao: 'Finalizou pendência antiga',
+      detalhe: `Dia ${c.data_ref} · ordem ${String(c.ordem).padStart(2, '0')} → não compareceu`,
+      usuarioId: matricula
+    });
+  }
+
+  return {
+    ok: true,
+    ate: corte,
+    finalizadas: ids.length,
+    dias: [...new Set(cargas.map((c) => c.data_ref))],
+    ids
+  };
+}
+
+/**
  * Reabre carga finalizada (concluido/parcial/recusado/nao_compareceu) → aguardando ou em_descarga.
  */
 async function reabrirCarga(pool, { lojaId, matricula, id }) {
@@ -640,7 +695,8 @@ async function reabrirCarga(pool, { lojaId, matricula, id }) {
     const dup = await ctrl.duplicataFilaAtiva(pool, lojaId, {
       telefone: carga.telefone,
       placa: carga.placa,
-      excluirCargaId: carga.id
+      excluirCargaId: carga.id,
+      dataRef: carga.data_ref
     });
     if (dup) {
       return {
@@ -696,5 +752,6 @@ module.exports = {
   salvarMotorista,
   excluirMotorista,
   encerrarDia,
+  finalizarPendenciasAntigas,
   reabrirCarga
 };

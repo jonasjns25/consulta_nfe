@@ -1665,6 +1665,46 @@
     renderHistorico();
   }
 
+  const histPendBtn = root.querySelector('[data-ar-hist-pendencias]');
+  if (histPendBtn) histPendBtn.classList.toggle('ar-hidden', !pode('encerrar_dia'));
+
+  function finalizarPendenciasDlg() {
+    const ontem = diaISO(-1);
+    dlg.abrir({
+      titulo: 'Finalizar pendências antigas',
+      sub: 'As cargas em aberto de dias anteriores serão marcadas como “não compareceu” e saem do bloqueio.',
+      ok: 'Finalizar pendências',
+      classe: 'warn',
+      campos: `<label>Finalizar até o dia<input type="date" name="ate" value="${esc(ontem)}"></label>`,
+      async aoConfirmar(d) {
+        if (!d.ate) return 'Informe a data.';
+        try {
+          const out = await api('/api/ar/pendencias/finalizar', {
+            method: 'POST',
+            body: JSON.stringify({ ate: d.ate })
+          });
+          if (!out.finalizadas) {
+            aviso('Nenhuma pendência antiga para finalizar.');
+          } else {
+            aviso(pl(out.finalizadas, 'pendência finalizada', 'pendências finalizadas') +
+              (out.dias && out.dias.length ? ` (dias: ${out.dias.join(', ')})` : '') + '.');
+          }
+          await carregarDia();
+          if (histRes) carregarHistorico();
+        } catch (e) {
+          return e.message;
+        }
+      }
+    });
+  }
+
+  if (histPendBtn) {
+    histPendBtn.addEventListener('click', () => {
+      if (!pode('encerrar_dia')) return;
+      finalizarPendenciasDlg();
+    });
+  }
+
   if (histForm) {
     let histQTimer = null;
     histForm.addEventListener('submit', (e) => e.preventDefault());
@@ -1919,6 +1959,13 @@
       </div>
     </section>
     <section class="ar-panel ar-mt">
+      <div class="ar-panel-h"><h2>Pendências antigas</h2></div>
+      <div class="ar-panel-b">
+        <p class="ar-note" style="margin:0 0 12px">Cargas que ficaram em aberto (aguardando ou descarregando) em dias anteriores continuam bloqueando a chegada do mesmo motorista/placa. Finalize-as para liberar novos registros.</p>
+        <button type="button" class="ar-btn ar-r" data-ar-pend-finalizar>Finalizar pendências até ontem</button>
+      </div>
+    </section>
+    <section class="ar-panel ar-mt">
       <div class="ar-panel-h"><h2>Fornecedores</h2><span class="ar-sp"></span>
         <button type="button" class="ar-btn ar-sm ar-dark" data-ar-forn-novo>Novo fornecedor</button></div>
       <div class="ar-panel-b" style="padding-bottom:6px">
@@ -1996,6 +2043,15 @@
           if (errEl) errEl.textContent = err.message || 'Falha ao salvar.';
           else aviso(err.message || 'Falha', 'e');
         }
+      });
+    }
+
+    const btnPend = ajCorpo.querySelector('[data-ar-pend-finalizar]');
+    if (btnPend && !btnPend._arBound) {
+      btnPend._arBound = true;
+      btnPend.addEventListener('click', () => {
+        if (!pode('encerrar_dia')) return;
+        finalizarPendenciasDlg();
       });
     }
 
