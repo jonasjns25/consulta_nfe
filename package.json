@@ -1,6 +1,6 @@
 {
   "name": "consulta_nfe",
-  "version": "1.0.81",
+  "version": "1.0.82",
   "description": "",
   "main": "server.js",
   "scripts": {
